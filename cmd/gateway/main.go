@@ -12,8 +12,12 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/habibalfauzan1/throttle/internal/gateway/auth"
+	"github.com/habibalfauzan1/throttle/internal/gateway/limiter_client"
 	"github.com/habibalfauzan1/throttle/internal/gateway/oauth"
+	"github.com/habibalfauzan1/throttle/internal/gateway/providers"
+	"github.com/habibalfauzan1/throttle/internal/gateway/reconcile_queue"
 	"github.com/habibalfauzan1/throttle/internal/gateway/server"
+	"github.com/habibalfauzan1/throttle/internal/gateway/usage_writer"
 	"github.com/habibalfauzan1/throttle/internal/store/postgres"
 )
 
@@ -23,6 +27,13 @@ func mustEnv(k string) string {
 		panic("env " + k + " required")
 	}
 	return v
+}
+
+func envOrDefault(k string, fallback string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return fallback
 }
 
 func main() {
@@ -66,12 +77,79 @@ func main() {
 		RedirectURL:  mustEnv("GITHUB_REDIRECT_URL"),
 	}, db.Queries, sessions)
 
+	pricingTable, err := providers.LoadPricing("config/pricing.yaml")
+	if err != nil {
+		logger.Fatal().Err(err).Msg("load pricing")
+	}
+
+	providerMap := make(map[string]providers.Provider)
+	if apiKey := os.Getenv("GROQ_API_KEY"); apiKey != "" {
+		providerMap["groq"] = providers.NewGroq(providers.HTTPConfig{
+			BaseURL: envOrDefault("GROQ_BASE_URL", "https://api.groq.com"),
+			APIKey:  apiKey,
+		})
+	}
+	if apiKey := os.Getenv("TOGETHER_API_KEY"); apiKey != "" {
+		providerMap["together"] = providers.NewTogether(providers.HTTPConfig{
+			BaseURL: envOrDefault("TOGETHER_BASE_URL", "https://api.together.xyz"),
+			APIKey:  apiKey,
+		})
+	}
+	if apiKey := os.Getenv("GEMINI_API_KEY"); apiKey != "" {
+		providerMap["gemini"] = providers.NewGemini(providers.HTTPConfig{
+			BaseURL: envOrDefault("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com"),
+			APIKey:  apiKey,
+		})
+	}
+
+	var registry *providers.Registry
+	if len(providerMap) > 0 {
+		registry, err = providers.NewRegistry(pricingTable, providerMap)
+		if err != nil {
+			logger.Fatal().Err(err).Msg("build provider registry")
+		}
+	} else {
+		logger.Warn().Msg("no provider API keys configured; chat completions disabled")
+	}
+
+	var limiter *limiter_client.Client
+	if limiterURL := os.Getenv("LIMITER_URL"); limiterURL != "" {
+		limiter = limiter_client.New(limiter_client.Config{
+			BaseURL:    limiterURL,
+			Timeout:    2 * time.Second,
+			MaxRetries: 1,
+		})
+	} else {
+		logger.Warn().Msg("LIMITER_URL not set; chat completions disabled")
+	}
+
+	usageLogWriter := usage_writer.New(db.Queries, usage_writer.Config{
+		Buffer:  256,
+		Workers: 2,
+	})
+	defer usageLogWriter.Close()
+
+	reconcileQueue, err := reconcile_queue.Open(envOrDefault("RECONCILE_QUEUE_PATH", "gateway-reconcile.db"), reconcile_queue.Config{
+		FlushInterval: 5 * time.Second,
+	})
+	if err != nil {
+		logger.Fatal().Err(err).Msg("open reconcile queue")
+	}
+	defer reconcileQueue.Close()
+	if limiter != nil {
+		reconcileQueue.Start(ctx, limiter)
+	}
+
 	srv := &server.Server{
-		DB:       db,
-		Sessions: sessions,
-		Resolver: auth.NewResolver(db.Queries, cache),
-		GithubOA: gh,
-		Logger:   logger,
+		DB:         db,
+		Sessions:   sessions,
+		Resolver:   auth.NewResolver(db.Queries, cache),
+		GithubOA:   gh,
+		Logger:     logger,
+		Registry:   registry,
+		Limiter:    limiter,
+		Usage:      usageLogWriter,
+		ReconcileQ: reconcileQueue,
 	}
 
 	httpSrv := &http.Server{

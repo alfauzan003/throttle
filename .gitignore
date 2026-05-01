@@ -24,3 +24,5 @@ config/local.yaml
 
 # Docker volumes
 /data/
+
+docs/

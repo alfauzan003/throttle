@@ -1,0 +1,16 @@
+models:
+  groq/llama-3.3-70b:
+    provider: groq
+    upstream_model: llama-3.3-70b-versatile
+    input_per_million: 0.59
+    output_per_million: 0.79
+  together/llama-3.3-70b:
+    provider: together
+    upstream_model: meta-llama/Llama-3.3-70B-Instruct-Turbo-Free
+    input_per_million: 0.88
+    output_per_million: 0.88
+  gemini/gemini-2.0-flash:
+    provider: gemini
+    upstream_model: gemini-2.0-flash
+    input_per_million: 0.10
+    output_per_million: 0.40

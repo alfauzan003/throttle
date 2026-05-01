@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-together-1",
+  "object": "chat.completion",
+  "created": 1710000002,
+  "model": "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Hello from Together."
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 20,
+    "completion_tokens": 6,
+    "total_tokens": 26
+  }
+}

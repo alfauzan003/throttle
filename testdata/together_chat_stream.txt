@@ -1,0 +1,7 @@
+data: {"id":"chatcmpl-together-stream-1","object":"chat.completion.chunk","created":1710000003,"model":"meta-llama/Llama-3.3-70B-Instruct-Turbo-Free","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-together-stream-1","object":"chat.completion.chunk","created":1710000003,"model":"meta-llama/Llama-3.3-70B-Instruct-Turbo-Free","choices":[{"index":0,"delta":{"content":" from Together stream."},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-together-stream-1","object":"chat.completion.chunk","created":1710000003,"model":"meta-llama/Llama-3.3-70B-Instruct-Turbo-Free","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":21,"completion_tokens":5,"total_tokens":26}}
+
+data: [DONE]

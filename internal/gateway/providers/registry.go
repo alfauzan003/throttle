@@ -53,3 +53,7 @@ func (r *Registry) Resolve(model string) (ResolvedModel, error) {
 		Pricing:        pricing,
 	}, nil
 }
+
+func (r *Registry) Models() []string {
+	return r.pricing.Names()
+}

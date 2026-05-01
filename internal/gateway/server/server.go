@@ -19,7 +19,7 @@ type Server struct {
 	Resolver   auth.KeyLookup
 	GithubOA   *oauth.GithubHandler
 	Logger     zerolog.Logger
-	Registry   ModelResolver
+	Registry   ModelCatalog
 	Limiter    Limiter
 	Usage      UsageLogger
 	ReconcileQ ReconcileQueue
@@ -27,6 +27,11 @@ type Server struct {
 
 type ModelResolver interface {
 	Resolve(model string) (providers.ResolvedModel, error)
+}
+
+type ModelCatalog interface {
+	ModelResolver
+	Models() []string
 }
 
 type Limiter interface {
@@ -58,6 +63,7 @@ func (s *Server) Routes() http.Handler {
 	apiKeyAuth := auth.APIKeyMiddleware(s.Resolver)
 	mux.Handle("POST /v1/echo", apiKeyAuth(http.HandlerFunc(s.handleEcho)))
 	mux.Handle("POST /v1/chat/completions", apiKeyAuth(http.HandlerFunc(s.handleChatCompletions)))
+	mux.HandleFunc("GET /v1/models", s.handleModels)
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})

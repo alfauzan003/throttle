@@ -11,6 +11,7 @@ import (
 	"github.com/habibalfauzan1/throttle/internal/gateway/estimate"
 	"github.com/habibalfauzan1/throttle/internal/gateway/limiter_client"
 	"github.com/habibalfauzan1/throttle/internal/gateway/providers"
+	gwstream "github.com/habibalfauzan1/throttle/internal/gateway/stream"
 	"github.com/habibalfauzan1/throttle/internal/store/postgres"
 )
 
@@ -62,10 +63,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "model and messages are required")
 		return
 	}
-	if req.Stream {
-		writeJSONError(w, http.StatusNotImplemented, "streaming not implemented yet")
-		return
-	}
 
 	resolved, err := s.Registry.Resolve(req.Model)
 	if err != nil {
@@ -105,6 +102,39 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", strconv.FormatInt((decision.RetryAfterMS+999)/1000, 10))
 		}
 		writeJSONError(w, http.StatusTooManyRequests, "quota exceeded")
+		return
+	}
+
+	if req.Stream {
+		events, err := resolved.Provider.ChatStream(r.Context(), providers.ChatRequest{
+			Model:       resolved.UpstreamModel,
+			Messages:    req.Messages,
+			MaxTokens:   req.MaxTokens,
+			Temperature: req.Temperature,
+			Stream:      true,
+		})
+		if err != nil {
+			s.reconcileAsync(decision.ReservationID, 0)
+			writeJSONError(w, http.StatusBadGateway, "upstream provider failed")
+			return
+		}
+
+		finalUsage, err := gwstream.ForwardChatCompletions(w, req.Model, events)
+		actualCost := costForUsage(resolved.Pricing, finalUsage.InputTokens, finalUsage.OutputTokens)
+		s.reconcileAsync(decision.ReservationID, actualCost)
+		s.Usage.WriteAsync(postgres.InsertUsageLogParams{
+			ApiKeyID:     id.KeyID,
+			UserID:       id.UserID,
+			Model:        req.Model,
+			InputTokens:  int32(finalUsage.InputTokens),
+			OutputTokens: int32(finalUsage.OutputTokens),
+			CostUsd:      actualCost,
+			Status:       "ok",
+			LatencyMs:    int32(time.Since(start).Milliseconds()),
+		})
+		if err != nil {
+			s.Logger.Error().Err(err).Msg("stream forwarding failed")
+		}
 		return
 	}
 

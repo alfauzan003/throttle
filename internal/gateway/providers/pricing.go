@@ -3,6 +3,7 @@ package providers
 import (
 	"fmt"
 	"os"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -53,6 +54,18 @@ func (t PricingTable) Lookup(model string) (ModelPricing, bool) {
 	}
 	p, ok := t.models[model]
 	return p, ok
+}
+
+func (t PricingTable) Names() []string {
+	if t.models == nil {
+		return nil
+	}
+	names := make([]string, 0, len(t.models))
+	for name := range t.models {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }
 
 func validateModelPricing(name string, model ModelPricing) error {

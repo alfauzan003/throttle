@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -27,9 +28,18 @@ func (s stubModelResolver) Resolve(model string) (providers.ResolvedModel, error
 	return s.resolved, s.err
 }
 
+func (s stubModelResolver) Models() []string {
+	if s.resolved.CanonicalModel == "" {
+		return nil
+	}
+	return []string{s.resolved.CanonicalModel}
+}
+
 type stubProvider struct {
-	resp providers.ChatResponse
-	err  error
+	resp         providers.ChatResponse
+	err          error
+	streamEvents []providers.StreamEvent
+	streamErr    error
 }
 
 func (s stubProvider) Name() string { return "stub" }
@@ -37,8 +47,16 @@ func (s stubProvider) Chat(context.Context, providers.ChatRequest) (providers.Ch
 	return s.resp, s.err
 }
 func (s stubProvider) ChatStream(context.Context, providers.ChatRequest) (<-chan providers.StreamEvent, error) {
+	if s.streamErr != nil {
+		return nil, s.streamErr
+	}
 	ch := make(chan providers.StreamEvent)
-	close(ch)
+	go func() {
+		defer close(ch)
+		for _, event := range s.streamEvents {
+			ch <- event
+		}
+	}()
 	return ch, nil
 }
 
@@ -239,5 +257,66 @@ func TestChatCompletions_ReconcileFailureEnqueuesRetry(t *testing.T) {
 	}
 	if !queue.called || queue.reservationID != "res_123" {
 		t.Fatalf("expected queue enqueue, got %+v", queue)
+	}
+}
+
+func TestChatCompletions_StreamingSuccess(t *testing.T) {
+	limiter := &stubLimiter{
+		checkResp: limiter_client.CheckResponse{
+			Allowed:       true,
+			ReservationID: "res_stream",
+		},
+	}
+	usage := &stubUsageLogger{}
+
+	srv := &Server{
+		Resolver: stubLookup{id: &auth.Identity{UserID: 1, KeyID: 2, GithubLogin: "octocat"}},
+		GithubOA: &oauth.GithubHandler{},
+		Logger:   zerolog.Nop(),
+		Registry: stubModelResolver{
+			resolved: providers.ResolvedModel{
+				Provider: stubProvider{streamEvents: []providers.StreamEvent{
+					{Delta: "Hello"},
+					{Delta: " there"},
+					{FinishReason: "stop", Usage: &providers.Usage{InputTokens: 21, OutputTokens: 4, TotalTokens: 25}},
+					{Done: true},
+				}},
+				UpstreamModel: "llama-3.3-70b-versatile",
+				Pricing:       providers.ModelPricing{InputPerMillion: 0.59, OutputPerMillion: 0.79},
+			},
+		},
+		Limiter: limiter,
+		Usage:   usage,
+	}
+
+	body := bytes.NewBufferString(`{"model":"groq/llama-3.3-70b","messages":[{"role":"user","content":"Say hello"}],"max_tokens":32,"stream":true}`)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", body)
+	req.Header.Set("Authorization", "Bearer ai_live_xxxxxxxxxxxxxxxxxxxxxxxxxx")
+	req.Header.Set("Content-Type", "application/json")
+
+	srv.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/event-stream" {
+		t.Fatalf("unexpected content type: %q", got)
+	}
+	bodyText := rec.Body.String()
+	if !strings.Contains(bodyText, `data: {"id":"chatcmpl-stream"`) {
+		t.Fatalf("unexpected SSE body: %s", bodyText)
+	}
+	if !strings.Contains(bodyText, `"content":"Hello"`) || !strings.Contains(bodyText, `"content":" there"`) {
+		t.Fatalf("expected streamed content chunks, got %s", bodyText)
+	}
+	if !strings.Contains(bodyText, `"finish_reason":"stop"`) || !strings.Contains(bodyText, "data: [DONE]") {
+		t.Fatalf("expected final stream markers, got %s", bodyText)
+	}
+	if !limiter.reconcileCalled || limiter.reconcileID != "res_stream" {
+		t.Fatalf("unexpected reconcile call: %+v", limiter)
+	}
+	if len(usage.rows) != 1 || usage.rows[0].Status != "ok" || usage.rows[0].OutputTokens != 4 {
+		t.Fatalf("unexpected usage rows: %+v", usage.rows)
 	}
 }

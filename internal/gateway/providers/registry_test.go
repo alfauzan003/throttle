@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"reflect"
 	"testing"
 )
 
@@ -73,5 +74,31 @@ func TestRegistryResolve_RejectsUnknownModel(t *testing.T) {
 
 	if _, err := registry.Resolve("groq/not-real"); err == nil {
 		t.Fatal("expected unknown model to fail")
+	}
+}
+
+func TestRegistryModels_ReturnsSortedCanonicalNames(t *testing.T) {
+	table, err := LoadPricing(pricingConfigPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	registry, err := NewRegistry(table, map[string]Provider{
+		"groq":     stubProvider{name: "groq"},
+		"together": stubProvider{name: "together"},
+		"gemini":   stubProvider{name: "gemini"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := registry.Models()
+	want := []string{
+		"gemini/gemini-2.0-flash",
+		"groq/llama-3.3-70b",
+		"together/llama-3.3-70b",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unexpected model list: got=%v want=%v", got, want)
 	}
 }

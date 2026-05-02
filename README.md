@@ -1,6 +1,15 @@
 # Throttle
 
-**A self-hosted AI API gateway with a standalone, Redis-backed rate limiter.**
+![Go](https://img.shields.io/badge/Go-1.24-00ADD8?style=flat&logo=go&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgx%2Fv5-4169E1?style=flat&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-go--redis%2Fv9-DC382D?style=flat&logo=redis&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?style=flat&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat&logo=typescript&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat&logo=docker&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-metrics-E6522C?style=flat&logo=prometheus&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-green?style=flat)
+
+> A self-hosted AI API gateway with a standalone, Redis-backed rate limiter.
 
 Throttle sits in front of LLM provider APIs (Groq, Gemini, Together AI) and enforces per-user spend and request quotas — with atomic Lua-based rate limiting, an OpenAI-compatible proxy interface, GitHub OAuth, and a React dashboard for usage visibility.
 
@@ -41,23 +50,24 @@ Browser / API client
 
 **Two independent services:**
 
-| Service | Role |
-|---|---|
+| Service   | Role                                                       |
+| --------- | ---------------------------------------------------------- |
 | `gateway` | Auth, provider routing, usage logging, limiter integration |
-| `limiter` | Quota enforcement, reservation management, metrics |
+| `limiter` | Quota enforcement, reservation management, metrics         |
 
 **Data stores:**
 
-| Store | Responsibility |
-|---|---|
-| Redis | Source of truth for rate limit state — all mutations run as atomic Lua scripts |
-| PostgreSQL | Users, API keys, quota assignments, usage logs |
+| Store      | Responsibility                                                                 |
+| ---------- | ------------------------------------------------------------------------------ |
+| Redis      | Source of truth for rate limit state — all mutations run as atomic Lua scripts |
+| PostgreSQL | Users, API keys, quota assignments, usage logs                                 |
 
 ---
 
 ## Tech Stack
 
 **Backend**
+
 - Go 1.24 — `cmd/gateway`, `cmd/limiter`, `cmd/migrate`
 - [pgx/v5](https://github.com/jackc/pgx) + [sqlc](https://sqlc.dev) — type-safe PostgreSQL queries
 - [go-redis/v9](https://github.com/redis/go-redis) — Redis client
@@ -68,10 +78,12 @@ Browser / API client
 - [fsnotify](https://github.com/fsnotify/fsnotify) — hot-reload of rate limit rules
 
 **Frontend**
+
 - React 18 + TypeScript, Vite, Tailwind CSS
 - React Router v6, TanStack Query
 
 **Infrastructure**
+
 - Docker + Docker Compose (dev and prod configs)
 - Caddy (reverse proxy / TLS termination)
 - GitHub Actions CI
@@ -82,26 +94,27 @@ Browser / API client
 
 All algorithms execute as **atomic Redis Lua scripts** — no application-level locking needed.
 
-| Algorithm | Use case | Notes |
-|---|---|---|
-| **Token bucket** | Cost-based spend limits (daily, per-minute) | Supports fractional costs, continuous refill, temporary negative balance on over-debit |
-| **Fixed window** | Request counts (signup throttle, key issuance) | Simple counter with window reset, cheap in Redis |
-| **Sliding window log** | Accurate small-window event counting | Redis sorted set, best for anomaly inspection |
+| Algorithm              | Use case                                       | Notes                                                                                  |
+| ---------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| **Token bucket**       | Cost-based spend limits (daily, per-minute)    | Supports fractional costs, continuous refill, temporary negative balance on over-debit |
+| **Fixed window**       | Request counts (signup throttle, key issuance) | Simple counter with window reset, cheap in Redis                                       |
+| **Sliding window log** | Accurate small-window event counting           | Redis sorted set, best for anomaly inspection                                          |
 
 **Example rule config** (`config/rules.yaml`):
+
 ```yaml
 rules:
-  llm_spend_daily:
-    algorithm: token_bucket
-    capacity: 1.00           # $1.00 daily budget
-    refill_per_second: 0.0000115740
-    on_redis_error: fail_closed
+    llm_spend_daily:
+        algorithm: token_bucket
+        capacity: 1.00 # $1.00 daily budget
+        refill_per_second: 0.0000115740
+        on_redis_error: fail_closed
 
-  signup_per_ip:
-    algorithm: fixed_window
-    window_seconds: 3600
-    max: 5
-    on_redis_error: fail_open
+    signup_per_ip:
+        algorithm: fixed_window
+        window_seconds: 3600
+        max: 5
+        on_redis_error: fail_open
 ```
 
 Rules hot-reload via `fsnotify` — invalid configs keep the last good state active.
@@ -152,13 +165,13 @@ make dev
 
 This starts Postgres, Redis, the limiter, and the gateway — all in Docker. The compose stack also runs a one-shot schema bootstrap before the gateway starts.
 
-| Service | Address |
-|---|---|
-| Gateway | `http://localhost:8080` |
-| Limiter | `http://localhost:8081` |
+| Service         | Address                         |
+| --------------- | ------------------------------- |
+| Gateway         | `http://localhost:8080`         |
+| Limiter         | `http://localhost:8081`         |
 | Limiter metrics | `http://localhost:8082/metrics` |
-| PostgreSQL | `localhost:5432` |
-| Redis | `localhost:6379` |
+| PostgreSQL      | `localhost:5432`                |
+| Redis           | `localhost:6379`                |
 
 ### 3. Verify the backend
 
@@ -225,17 +238,17 @@ curl -X POST http://localhost:8080/api/admin/issue-key \
 
 ## API Reference
 
-| Method | Path | Auth | Description |
-|---|---|---|---|
-| `POST` | `/v1/chat/completions` | API key | OpenAI-compatible chat completions |
-| `GET` | `/v1/models` | API key | List available models |
-| `GET` | `/api/me` | Session | Current user info |
-| `GET` | `/api/keys` | Session | List API keys |
-| `GET` | `/api/usage` | Session | Usage history |
-| `GET` | `/api/usage/recent` | Session | Recent usage |
-| `GET` | `/api/quotas` | Session | Current quota status |
-| `GET` | `/api/public/metrics` | None | Public Prometheus metrics |
-| `POST` | `/api/admin/issue-key` | Admin token | Issue a new API key |
+| Method | Path                   | Auth        | Description                        |
+| ------ | ---------------------- | ----------- | ---------------------------------- |
+| `POST` | `/v1/chat/completions` | API key     | OpenAI-compatible chat completions |
+| `GET`  | `/v1/models`           | API key     | List available models              |
+| `GET`  | `/api/me`              | Session     | Current user info                  |
+| `GET`  | `/api/keys`            | Session     | List API keys                      |
+| `GET`  | `/api/usage`           | Session     | Usage history                      |
+| `GET`  | `/api/usage/recent`    | Session     | Recent usage                       |
+| `GET`  | `/api/quotas`          | Session     | Current quota status               |
+| `GET`  | `/api/public/metrics`  | None        | Public Prometheus metrics          |
+| `POST` | `/api/admin/issue-key` | Admin token | Issue a new API key                |
 
 ---
 
@@ -308,12 +321,3 @@ bash scripts/deploy.sh
 Caddy handles TLS termination automatically via Let's Encrypt.
 
 ---
-
-## CI
-
-GitHub Actions runs on every push:
-
-- `go test ./...`
-- `golangci-lint` (errcheck, staticcheck, govet, goimports, misspell, and more)
-
-See [.github/workflows/ci.yml](.github/workflows/ci.yml).

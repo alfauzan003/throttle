@@ -43,7 +43,7 @@ export default function AppHome() {
   return (
     <div className="space-y-8">
       <section className="space-y-2">
-        <div className="text-xs uppercase tracking-[0.25em] text-amber-400">Signed-in overview</div>
+        <div className="text-[11px] uppercase tracking-widest text-amber-400/60">Signed-in overview</div>
         <h1 className="text-3xl font-semibold text-stone-100">{me ? `Welcome back, ${me.github_login}` : "Your dashboard"}</h1>
         <p className="text-sm text-stone-400">This page gives you a fast pulse on recent usage, cost, and quota headroom across your active keys.</p>
       </section>
@@ -55,12 +55,12 @@ export default function AppHome() {
       </section>
 
       <section className="grid gap-4 lg:grid-cols-[1fr_1.1fr]">
-        <div className="rounded-3xl border border-stone-800/80 bg-black/20 p-5">
+        <div className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-5">
           <div className="text-sm font-medium text-stone-200">Quota snapshot</div>
           <div className="mt-4 space-y-3">
             {quotas?.rules?.length ? (
               quotas.rules.map((rule) => (
-                <div key={rule.name} className="rounded-2xl border border-stone-800 bg-black/20 p-4">
+                <div key={rule.name} className="rounded-xl border border-white/[0.07] bg-white/[0.03] p-4 transition-colors hover:border-white/[0.12]">
                   <div className="text-sm text-stone-200">{rule.name}</div>
                   <div className="mt-1 font-mono text-xl text-stone-100">{rule.remaining.toFixed(4)}</div>
                   <div className="mt-1 text-xs text-stone-500">Resets {new Date(rule.reset_at_ms).toLocaleString()}</div>
@@ -72,21 +72,21 @@ export default function AppHome() {
           </div>
         </div>
 
-        <div className="rounded-3xl border border-stone-800/80 bg-black/20 p-5">
+        <div className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-5">
           <div className="text-sm font-medium text-stone-200">Recent activity</div>
           <div className="mt-4 overflow-x-auto">
             <table className="min-w-full text-left text-sm">
-              <thead className="text-stone-500">
+              <thead>
                 <tr>
-                  <th className="pb-3 pr-4 font-medium">Model</th>
-                  <th className="pb-3 pr-4 font-medium">Cost</th>
-                  <th className="pb-3 pr-4 font-medium">Status</th>
-                  <th className="pb-3 font-medium">Created</th>
+                  <th className="pb-3 pr-4 text-[11px] uppercase tracking-widest text-stone-500 font-medium">Model</th>
+                  <th className="pb-3 pr-4 text-[11px] uppercase tracking-widest text-stone-500 font-medium">Cost</th>
+                  <th className="pb-3 pr-4 text-[11px] uppercase tracking-widest text-stone-500 font-medium">Status</th>
+                  <th className="pb-3 text-[11px] uppercase tracking-widest text-stone-500 font-medium">Created</th>
                 </tr>
               </thead>
               <tbody className="text-stone-300">
                 {recent.map((row) => (
-                  <tr key={row.id} className="border-t border-stone-900/80">
+                  <tr key={row.id} className="border-t border-white/[0.05] transition-colors hover:bg-white/[0.02]">
                     <td className="py-3 pr-4">{row.model}</td>
                     <td className="py-3 pr-4 font-mono">{formatUsd(row.cost_usd)}</td>
                     <td className="py-3 pr-4">{row.status}</td>

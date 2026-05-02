@@ -48,7 +48,7 @@ export default function Usage() {
     <div className="space-y-8">
       <section className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="space-y-2">
-          <div className="text-xs uppercase tracking-[0.25em] text-amber-400">Usage</div>
+          <div className="text-[11px] uppercase tracking-widest text-amber-400/60">Usage</div>
           <h1 className="text-3xl font-semibold text-stone-100">Cost and request history</h1>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -56,7 +56,7 @@ export default function Usage() {
             <button
               key={item}
               type="button"
-              className={`rounded-full px-4 py-2 text-sm transition ${item === range ? "bg-amber-400 text-stone-950" : "border border-stone-700 text-stone-300 hover:border-stone-500"}`}
+              className={`rounded-full px-4 py-2 text-sm transition ${item === range ? "bg-[#d4a843] text-stone-950 hover:bg-[#e0b44e]" : "border border-white/20 text-stone-300 hover:border-white/40 hover:text-white"}`}
               onClick={() => setRange(item)}
             >
               {item}
@@ -76,23 +76,23 @@ export default function Usage() {
         />
       </section>
 
-      <section className="rounded-3xl border border-stone-800/80 bg-black/20 p-5">
+      <section className="rounded-2xl border border-white/[0.07] bg-white/[0.03] p-5">
         <div className="text-sm font-medium text-stone-200">Recent rows</div>
         <div className="mt-4 overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead className="text-stone-500">
+            <thead>
               <tr>
-                <th className="pb-3 pr-4 font-medium">Model</th>
-                <th className="pb-3 pr-4 font-medium">Tokens</th>
-                <th className="pb-3 pr-4 font-medium">Cost</th>
-                <th className="pb-3 pr-4 font-medium">Latency</th>
-                <th className="pb-3 pr-4 font-medium">Status</th>
-                <th className="pb-3 font-medium">Created</th>
+                <th className="pb-3 pr-4 text-[11px] uppercase tracking-widest text-stone-500 font-medium">Model</th>
+                <th className="pb-3 pr-4 text-[11px] uppercase tracking-widest text-stone-500 font-medium">Tokens</th>
+                <th className="pb-3 pr-4 text-[11px] uppercase tracking-widest text-stone-500 font-medium">Cost</th>
+                <th className="pb-3 pr-4 text-[11px] uppercase tracking-widest text-stone-500 font-medium">Latency</th>
+                <th className="pb-3 pr-4 text-[11px] uppercase tracking-widest text-stone-500 font-medium">Status</th>
+                <th className="pb-3 text-[11px] uppercase tracking-widest text-stone-500 font-medium">Created</th>
               </tr>
             </thead>
             <tbody className="text-stone-300">
               {recent.map((row) => (
-                <tr key={row.id} className="border-t border-stone-900/80">
+                <tr key={row.id} className="border-t border-white/[0.05] transition-colors hover:bg-white/[0.02]">
                   <td className="py-3 pr-4">{row.model}</td>
                   <td className="py-3 pr-4">{formatInt(row.input_tokens + row.output_tokens)}</td>
                   <td className="py-3 pr-4 font-mono">{formatUsd(row.cost_usd)}</td>

@@ -25,7 +25,7 @@ export default function PublicMetrics() {
   return (
     <div className="space-y-8">
       <section className="space-y-2">
-        <div className="text-xs uppercase tracking-[0.25em] text-amber-400">Public read-only dashboard</div>
+        <div className="text-[11px] uppercase tracking-widest text-amber-400/60">Public read-only dashboard</div>
         <h1 className="text-3xl font-semibold text-stone-100">Live gateway activity</h1>
         <p className="max-w-2xl text-sm leading-6 text-stone-400">This view intentionally exposes only aggregates: no usernames, no API keys, and no request bodies.</p>
       </section>
@@ -54,7 +54,7 @@ export default function PublicMetrics() {
           <DonutChart
             centerLabel="checks"
             slices={[
-              { label: "allow", value: data.allow_count, color: "#c9aa60" },
+              { label: "allow", value: data.allow_count, color: "#d4a843" },
               { label: "deny", value: data.deny_count, color: "#ef4444" }
             ]}
           />

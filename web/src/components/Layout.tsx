@@ -60,7 +60,7 @@ export default function Layout() {
                 </button>
               </nav>
             ) : (
-              {navLink("/login", "sign in", true)}
+              navLink("/login", "sign in", true)
             )}
           </div>
         </div>

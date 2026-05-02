@@ -10,6 +10,11 @@ interface State {
 }
 
 let cached: Me | null | undefined;
+const listeners = new Set<(s: State) => void>();
+
+function broadcast(s: State) {
+  for (const fn of listeners) fn(s);
+}
 
 export function useMe(): State {
   const [state, setState] = useState<State>({
@@ -17,6 +22,13 @@ export function useMe(): State {
     loading: cached === undefined,
     error: null
   });
+
+  useEffect(() => {
+    listeners.add(setState);
+    return () => {
+      listeners.delete(setState);
+    };
+  }, []);
 
   useEffect(() => {
     if (cached !== undefined) {
@@ -29,20 +41,20 @@ export function useMe(): State {
       .then((me) => {
         cached = me;
         if (!cancelled) {
-          setState({ me, loading: false, error: null });
+          broadcast({ me, loading: false, error: null });
         }
       })
       .catch((error: unknown) => {
         if (error instanceof ApiError && error.status === 401) {
           cached = null;
           if (!cancelled) {
-            setState({ me: null, loading: false, error: null });
+            broadcast({ me: null, loading: false, error: null });
           }
           return;
         }
 
         if (!cancelled) {
-          setState({ me: null, loading: false, error: String(error) });
+          broadcast({ me: null, loading: false, error: String(error) });
         }
       });
 
@@ -55,5 +67,6 @@ export function useMe(): State {
 }
 
 export function clearMeCache() {
-  cached = undefined;
+  cached = null;
+  broadcast({ me: null, loading: false, error: null });
 }

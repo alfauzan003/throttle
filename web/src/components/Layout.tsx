@@ -54,15 +54,13 @@ export default function Layout() {
             ) : me ? (
               <nav className="flex items-center gap-4 text-stone-400">
                 <span className="text-stone-500">{me.github_login}</span>
-                <Link to="/app" className="transition hover:text-stone-100">dashboard</Link>
+                {navLink("/app", "dashboard", true)}
                 <button type="button" className="transition hover:text-stone-100" onClick={() => void handleLogout()}>
                   sign out
                 </button>
               </nav>
             ) : (
-              <Link to="/login" className="text-stone-400 transition hover:text-stone-100">
-                sign in
-              </Link>
+              {navLink("/login", "sign in", true)}
             )}
           </div>
         </div>

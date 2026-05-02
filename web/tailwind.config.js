@@ -4,8 +4,8 @@ export default {
   theme: {
     extend: {
       fontFamily: {
+        sans: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "sans-serif"],
         mono: ["ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
-        serif: ["Iowan Old Style", "Palatino Linotype", "Book Antiqua", "Palatino", "serif"]
       }
     }
   },

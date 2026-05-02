@@ -1,103 +1,174 @@
 # Throttle
 
-Self-hosted AI gateway with a standalone Redis-backed rate limiter in front of it.
+**A self-hosted AI API gateway with a standalone, Redis-backed rate limiter.**
 
-## Components
+Throttle sits in front of LLM provider APIs (Groq, Gemini, Together AI) and enforces per-user spend and request quotas — with atomic Lua-based rate limiting, an OpenAI-compatible proxy interface, GitHub OAuth, and a React dashboard for usage visibility.
 
-- `limiter` - Go HTTP service for quota checks, reconciliation, quota inspection, health, and metrics
-- `gateway` - Go OpenAI-compatible gateway with provider routing, auth, usage logging, and limiter integration
-- `web` - React/Vite dashboard scaffold for public and authenticated views
+---
 
-## Current Status
+## What it does
 
-### Working
+- **Proxies LLM requests** through an OpenAI-compatible `/v1/chat/completions` endpoint to multiple upstream providers
+- **Enforces rate limits** using a dedicated limiter service — token bucket for cost-based spend, fixed window for request counts
+- **Tracks usage** per API key: tokens, cost in USD, latency, model
+- **Issues and revokes API keys** with a prefix/hash scheme (never stores raw keys)
+- **Exposes a React dashboard** for authenticated users to view quotas, usage history, and manage keys
+- **Reconciles estimated vs actual cost** post-response so buckets stay accurate
 
-- Limiter service and its test suite
-- Gateway core backend paths:
-  - `/v1/chat/completions`
-  - `/v1/models`
-  - `/api/me`
-  - `/api/keys`
-  - `/api/usage`
-  - `/api/usage/recent`
-  - `/api/quotas`
-  - `/api/public/metrics`
-  - `/api/admin/issue-key` when `ADMIN_TOKEN` is configured
-- Dashboard routes and UI:
-  - `/`
-  - `/metrics`
-  - `/login`
-  - `/app`
-  - `/app/keys`
-  - `/app/usage`
-  - `/app/quotas`
-- Local dev backend stack in Docker:
-  - `redis`
-  - `postgres`
-  - schema bootstrap
-  - `limiter`
-  - `gateway`
-- Production deploy assets:
-  - `Dockerfile.dashboard`
-  - `docker-compose.prod.yml`
-  - `Caddyfile`
-  - `deploy/.env.example`
-  - deploy/bootstrap scripts
+---
 
-### Partial
+## Architecture
 
-- GitHub OAuth works only when real GitHub OAuth env vars are supplied
-- Chat completions work only when at least one provider API key is supplied
-- Production deployment still requires a real VPS, populated env file, and provider credentials for live traffic
-
-### Manual Final Step
-
-- Run the production deploy flow against a real VPS and fill in `deploy/.env`
-
-## Dev Workflow
-
-The repo now has one honest local dev story:
-
-- Backend and infra run in Docker
-- Frontend runs on the host with Vite
-
-### 1. Start backend services
-
-```bash
-docker compose -f deploy/docker-compose.dev.yml up --build
+```
+Browser / API client
+        │
+        ▼
+   [Gateway :8080]  ── pre-flight check ──▶  [Limiter :8081]
+        │                                          │
+        │  (allowed)                          Redis (atomic Lua)
+        │
+        ▼
+  Provider Router
+  ┌─────┬──────┬────────┐
+ Groq  Gemini Together  …
+        │
+        ▼
+  Post-flight reconcile ──▶ Limiter (adjust bucket by actual cost)
+        │
+        ▼
+  Postgres (usage log, keys, quotas)
 ```
 
-Or:
+**Two independent services:**
+
+| Service | Role |
+|---|---|
+| `gateway` | Auth, provider routing, usage logging, limiter integration |
+| `limiter` | Quota enforcement, reservation management, metrics |
+
+**Data stores:**
+
+| Store | Responsibility |
+|---|---|
+| Redis | Source of truth for rate limit state — all mutations run as atomic Lua scripts |
+| PostgreSQL | Users, API keys, quota assignments, usage logs |
+
+---
+
+## Tech Stack
+
+**Backend**
+- Go 1.24 — `cmd/gateway`, `cmd/limiter`, `cmd/migrate`
+- [pgx/v5](https://github.com/jackc/pgx) + [sqlc](https://sqlc.dev) — type-safe PostgreSQL queries
+- [go-redis/v9](https://github.com/redis/go-redis) — Redis client
+- [zerolog](https://github.com/rs/zerolog) — structured JSON logging
+- [Prometheus](https://github.com/prometheus/client_golang) — metrics on limiter port `:8082`
+- [golang-migrate](https://github.com/golang-migrate/migrate) — SQL migrations
+- [golang-jwt/jwt](https://github.com/golang-jwt/jwt) — session tokens
+- [fsnotify](https://github.com/fsnotify/fsnotify) — hot-reload of rate limit rules
+
+**Frontend**
+- React 18 + TypeScript, Vite, Tailwind CSS
+- React Router v6, TanStack Query
+
+**Infrastructure**
+- Docker + Docker Compose (dev and prod configs)
+- Caddy (reverse proxy / TLS termination)
+- GitHub Actions CI
+
+---
+
+## Rate Limiting Algorithms
+
+All algorithms execute as **atomic Redis Lua scripts** — no application-level locking needed.
+
+| Algorithm | Use case | Notes |
+|---|---|---|
+| **Token bucket** | Cost-based spend limits (daily, per-minute) | Supports fractional costs, continuous refill, temporary negative balance on over-debit |
+| **Fixed window** | Request counts (signup throttle, key issuance) | Simple counter with window reset, cheap in Redis |
+| **Sliding window log** | Accurate small-window event counting | Redis sorted set, best for anomaly inspection |
+
+**Example rule config** (`config/rules.yaml`):
+```yaml
+rules:
+  llm_spend_daily:
+    algorithm: token_bucket
+    capacity: 1.00           # $1.00 daily budget
+    refill_per_second: 0.0000115740
+    on_redis_error: fail_closed
+
+  signup_per_ip:
+    algorithm: fixed_window
+    window_seconds: 3600
+    max: 5
+    on_redis_error: fail_open
+```
+
+Rules hot-reload via `fsnotify` — invalid configs keep the last good state active.
+
+---
+
+## Project Structure
+
+```
+throttle/
+├── cmd/
+│   ├── gateway/        # Gateway service entry point
+│   ├── limiter/        # Limiter service entry point
+│   └── migrate/        # DB migration runner
+├── internal/
+│   ├── gateway/        # Auth, providers, OAuth, streaming, usage writer
+│   ├── limiter/        # Algorithms, Redis ops, Lua scripts, config, metrics
+│   └── store/postgres/ # sqlc-generated DB layer + schema
+├── migrations/         # SQL migration files
+├── config/             # rules.yaml, pricing.yaml
+├── deploy/             # Dockerfiles, docker-compose, Caddyfile, .env.example
+├── web/                # React/Vite dashboard
+└── docs/               # Architecture, algorithms, failure modes
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) and Docker Compose
+- [Node.js](https://nodejs.org/) 18+ (for the dashboard)
+- Go 1.24+ (only if building locally outside Docker)
+
+### 1. Clone the repo
+
+```bash
+git clone https://github.com/habibalfauzan1/throttle.git
+cd throttle
+```
+
+### 2. Start backend services
 
 ```bash
 make dev
 ```
 
-This brings up:
+This starts Postgres, Redis, the limiter, and the gateway — all in Docker. The compose stack also runs a one-shot schema bootstrap before the gateway starts.
 
-- `postgres` on `localhost:5432`
-- `redis` on `localhost:6379`
-- `limiter` on `localhost:8081`
-- limiter metrics on `localhost:8082`
-- `gateway` on `localhost:8080`
+| Service | Address |
+|---|---|
+| Gateway | `http://localhost:8080` |
+| Limiter | `http://localhost:8081` |
+| Limiter metrics | `http://localhost:8082/metrics` |
+| PostgreSQL | `localhost:5432` |
+| Redis | `localhost:6379` |
 
-The compose stack also runs a one-shot schema bootstrap container before the gateway starts.
-
-### 2. Verify the backend
+### 3. Verify the backend
 
 ```bash
-curl -s http://localhost:8080/healthz
-curl -s http://localhost:8081/healthz
-curl -s http://localhost:8080/v1/models
+curl http://localhost:8080/healthz   # {"ok":true}
+curl http://localhost:8081/healthz   # JSON quota health
+curl http://localhost:8080/v1/models # [] until provider keys are set
 ```
 
-Expected behavior:
-
-- `gateway /healthz` returns `{ "ok": true }`
-- `limiter /healthz` returns JSON health output
-- `/v1/models` returns an empty list until provider API keys are configured
-
-### 3. Run the dashboard on the host
+### 4. Start the dashboard
 
 ```bash
 cd web
@@ -105,48 +176,144 @@ npm install
 npm run dev
 ```
 
-Vite serves the app on `http://localhost:5173` and proxies `/api`, `/v1`, and `/healthz` to the gateway on `localhost:8080`.
+Vite serves the dashboard at `http://localhost:5173` and proxies `/api`, `/v1`, and `/healthz` to the gateway.
 
-## Optional Environment
+---
 
-The backend starts without OAuth or provider credentials, but some features stay disabled until you supply them.
+## Configuration
 
-### GitHub OAuth
+The backend starts without any credentials — some features are disabled until you supply them.
 
-Set these if you want dashboard sign-in to work:
+### Provider API keys (optional)
 
-- `GITHUB_CLIENT_ID`
-- `GITHUB_CLIENT_SECRET`
-- `GITHUB_REDIRECT_URL`
+Set any of these in `deploy/.env` to enable real upstream calls:
 
-Without them, the gateway still starts, but GitHub login endpoints return `503`.
+```env
+GROQ_API_KEY=
+GEMINI_API_KEY=
+TOGETHER_API_KEY=
+```
 
-### Provider keys
+### GitHub OAuth (optional)
 
-Set any of these to enable real upstream model calls:
+Required for dashboard sign-in. Create an OAuth app at [github.com/settings/applications](https://github.com/settings/applications/new) with callback `http://localhost:8080/api/oauth/github/callback`.
 
-- `GROQ_API_KEY`
-- `TOGETHER_API_KEY`
-- `GEMINI_API_KEY`
+```env
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+GITHUB_REDIRECT_URL=http://localhost:8080/api/oauth/github/callback
+```
 
-Without them, the gateway still starts, but chat completions and model listing stay effectively empty/disabled.
+Without these, the gateway still starts but login returns `503`.
 
-## Repo Priorities
+### Admin token (optional)
 
-The next cleanup/build steps should stay focused on product completeness, not more architecture:
+Required to issue API keys via the admin endpoint:
 
-1. Populate provider credentials and OAuth/admin env for the environment you actually want to run.
-2. Run the VPS bootstrap and deploy scripts against a real server.
-3. Exercise the live stack with real provider traffic and issued keys.
-4. Avoid adding new providers or new product surfaces until that production smoke test is complete.
+```bash
+# Generate a secure token
+openssl rand -hex 32
 
-## Architecture Notes
+# Issue a key
+curl -X POST http://localhost:8080/api/admin/issue-key \
+  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"user_id": 1, "name": "test-key"}'
+```
 
-- Redis is the source of truth for limiter state and reservations.
-- Postgres stores users, API keys, quota assignments, and usage logs.
-- The gateway performs pre-flight limiter checks, provider calls, and post-flight reconciliation.
-- The dashboard is now a real consumer of the gateway APIs and the prod deploy layer is checked into the repo.
+---
 
-## Benchmarks
+## API Reference
 
-See [loadtest/README.md](loadtest/README.md) and [loadtest/k6_limiter.js](loadtest/k6_limiter.js).
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/v1/chat/completions` | API key | OpenAI-compatible chat completions |
+| `GET` | `/v1/models` | API key | List available models |
+| `GET` | `/api/me` | Session | Current user info |
+| `GET` | `/api/keys` | Session | List API keys |
+| `GET` | `/api/usage` | Session | Usage history |
+| `GET` | `/api/usage/recent` | Session | Recent usage |
+| `GET` | `/api/quotas` | Session | Current quota status |
+| `GET` | `/api/public/metrics` | None | Public Prometheus metrics |
+| `POST` | `/api/admin/issue-key` | Admin token | Issue a new API key |
+
+---
+
+## Database Schema
+
+```
+users              api_keys             quota_assignments
+─────────────      ─────────────────    ─────────────────
+id (PK)            id (PK)              id (PK)
+github_id          user_id → users      user_id → users
+github_login       name                 rule_name
+avatar_url         key_prefix
+created_at         key_last4            usage_log
+                   key_hash (bcrypt)    ─────────────────
+                   prefix_hash          id (PK)
+                   revoked_at           api_key_id → api_keys
+                   created_at           user_id → users
+                                        model
+                                        input_tokens / output_tokens
+                                        cost_usd
+                                        status / latency_ms
+                                        created_at
+```
+
+---
+
+## Running Tests
+
+```bash
+# Unit tests
+make test
+
+# With race detector
+make test-race
+
+# Integration tests (requires Docker)
+make test-integration
+```
+
+Integration tests spin up real Postgres and Redis instances via [testcontainers-go](https://github.com/testcontainers/testcontainers-go).
+
+---
+
+## Production Deployment
+
+The repo includes a full production deploy layer:
+
+```
+deploy/
+├── Dockerfile.gateway
+├── Dockerfile.limiter
+├── Dockerfile.dashboard
+├── docker-compose.prod.yml
+├── Caddyfile              # Reverse proxy + TLS
+├── .env.example           # Copy to .env and populate
+scripts/
+├── vps-bootstrap.sh       # One-time VPS setup
+└── deploy.sh              # Deploy / redeploy
+```
+
+```bash
+# On the VPS
+cp deploy/.env.example deploy/.env
+# Edit deploy/.env with real values
+
+bash scripts/vps-bootstrap.sh
+bash scripts/deploy.sh
+```
+
+Caddy handles TLS termination automatically via Let's Encrypt.
+
+---
+
+## CI
+
+GitHub Actions runs on every push:
+
+- `go test ./...`
+- `golangci-lint` (errcheck, staticcheck, govet, goimports, misspell, and more)
+
+See [.github/workflows/ci.yml](.github/workflows/ci.yml).

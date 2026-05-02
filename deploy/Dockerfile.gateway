@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1.7
+FROM golang:1.24-alpine AS build
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/gateway ./cmd/gateway
+
+FROM gcr.io/distroless/static-debian12:nonroot
+WORKDIR /app
+COPY --from=build /out/gateway /usr/local/bin/gateway
+COPY --from=build /src/config /app/config
+USER nonroot:nonroot
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/gateway"]
+CMD ["-addr=:8080", "-db=postgres://throttle:throttle@postgres:5432/throttle?sslmode=disable", "-insecure-cookies"]

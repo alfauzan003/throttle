@@ -36,6 +36,27 @@ func envOrDefault(k string, fallback string) string {
 	return fallback
 }
 
+func oauthConfigFromEnv(logger zerolog.Logger) *oauth.Config {
+	clientID := os.Getenv("GITHUB_CLIENT_ID")
+	clientSecret := os.Getenv("GITHUB_CLIENT_SECRET")
+	redirectURL := os.Getenv("GITHUB_REDIRECT_URL")
+
+	switch {
+	case clientID == "" && clientSecret == "" && redirectURL == "":
+		logger.Warn().Msg("github oauth not configured; dashboard login disabled")
+		return nil
+	case clientID == "" || clientSecret == "" || redirectURL == "":
+		logger.Warn().Msg("github oauth partially configured; dashboard login disabled")
+		return nil
+	default:
+		return &oauth.Config{
+			ClientID:     clientID,
+			ClientSecret: clientSecret,
+			RedirectURL:  redirectURL,
+		}
+	}
+}
+
 func main() {
 	addr := flag.String("addr", ":8080", "HTTP listen addr")
 	dbURL := flag.String("db", "postgres://throttle:throttle@localhost:5432/throttle?sslmode=disable", "Postgres URL")
@@ -71,11 +92,10 @@ func main() {
 		Insecure: *insecureCookies,
 	})
 
-	gh := oauth.NewGithub(oauth.Config{
-		ClientID:     mustEnv("GITHUB_CLIENT_ID"),
-		ClientSecret: mustEnv("GITHUB_CLIENT_SECRET"),
-		RedirectURL:  mustEnv("GITHUB_REDIRECT_URL"),
-	}, db.Queries, sessions)
+	var gh *oauth.GithubHandler
+	if cfg := oauthConfigFromEnv(logger); cfg != nil {
+		gh = oauth.NewGithub(*cfg, db.Queries, sessions)
+	}
 
 	pricingTable, err := providers.LoadPricing("config/pricing.yaml")
 	if err != nil {
@@ -142,9 +162,11 @@ func main() {
 
 	srv := &server.Server{
 		DB:         db,
+		Queries:    db.Queries,
 		Sessions:   sessions,
 		Resolver:   auth.NewResolver(db.Queries, cache),
 		GithubOA:   gh,
+		Admin:      server.NewAdminHandler(os.Getenv("ADMIN_TOKEN"), db.Queries),
 		Logger:     logger,
 		Registry:   registry,
 		Limiter:    limiter,

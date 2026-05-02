@@ -64,10 +64,15 @@ type stubLimiter struct {
 	checkReq        limiter_client.CheckRequest
 	checkResp       limiter_client.CheckResponse
 	checkErr        error
+	quotaResp       limiter_client.QuotaResponse
+	quotaByKey      map[string]limiter_client.QuotaResponse
+	quotaErr        error
+	quotaKeys       []string
 	reconcileID     string
 	reconcileCost   float64
 	reconcileErr    error
 	checkCalled     bool
+	quotaCalled     bool
 	reconcileCalled bool
 }
 
@@ -82,6 +87,20 @@ func (s *stubLimiter) Reconcile(ctx context.Context, reservationID string, actua
 	s.reconcileID = reservationID
 	s.reconcileCost = actualCost
 	return s.reconcileErr
+}
+
+func (s *stubLimiter) Quota(ctx context.Context, key string) (limiter_client.QuotaResponse, error) {
+	s.quotaCalled = true
+	s.quotaKeys = append(s.quotaKeys, key)
+	if s.quotaErr != nil {
+		return limiter_client.QuotaResponse{}, s.quotaErr
+	}
+	if s.quotaByKey != nil {
+		if resp, ok := s.quotaByKey[key]; ok {
+			return resp, nil
+		}
+	}
+	return s.quotaResp, nil
 }
 
 type stubUsageLogger struct {
@@ -318,5 +337,53 @@ func TestChatCompletions_StreamingSuccess(t *testing.T) {
 	}
 	if len(usage.rows) != 1 || usage.rows[0].Status != "ok" || usage.rows[0].OutputTokens != 4 {
 		t.Fatalf("unexpected usage rows: %+v", usage.rows)
+	}
+}
+
+func TestChatCompletions_StreamingTruncationMarksUsageError(t *testing.T) {
+	limiter := &stubLimiter{
+		checkResp: limiter_client.CheckResponse{
+			Allowed:       true,
+			ReservationID: "res_stream",
+		},
+	}
+	usage := &stubUsageLogger{}
+
+	srv := &Server{
+		Resolver: stubLookup{id: &auth.Identity{UserID: 1, KeyID: 2, GithubLogin: "octocat"}},
+		GithubOA: &oauth.GithubHandler{},
+		Logger:   zerolog.Nop(),
+		Registry: stubModelResolver{
+			resolved: providers.ResolvedModel{
+				Provider: stubProvider{streamEvents: []providers.StreamEvent{
+					{Delta: "partial"},
+				}},
+				UpstreamModel: "llama-3.3-70b-versatile",
+				Pricing:       providers.ModelPricing{InputPerMillion: 0.59, OutputPerMillion: 0.79},
+			},
+		},
+		Limiter: limiter,
+		Usage:   usage,
+	}
+
+	body := bytes.NewBufferString(`{"model":"groq/llama-3.3-70b","messages":[{"role":"user","content":"Say hello"}],"max_tokens":32,"stream":true}`)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", body)
+	req.Header.Set("Authorization", "Bearer ai_live_xxxxxxxxxxxxxxxxxxxxxxxxxx")
+	req.Header.Set("Content-Type", "application/json")
+
+	srv.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !limiter.reconcileCalled || limiter.reconcileID != "res_stream" || limiter.reconcileCost != 0 {
+		t.Fatalf("unexpected reconcile call: %+v", limiter)
+	}
+	if len(usage.rows) != 1 || usage.rows[0].Status != "upstream_error" {
+		t.Fatalf("unexpected usage rows: %+v", usage.rows)
+	}
+	if strings.Contains(rec.Body.String(), "data: [DONE]") {
+		t.Fatalf("did not expect done marker for truncated stream: %s", rec.Body.String())
 	}
 }

@@ -39,3 +39,15 @@ func TestForwardChatCompletions_WritesOpenAIStyleSSE(t *testing.T) {
 		t.Fatalf("missing done marker: %s", body)
 	}
 }
+
+func TestForwardChatCompletions_ReturnsErrorWhenStreamEndsWithoutDone(t *testing.T) {
+	rec := httptest.NewRecorder()
+	events := make(chan providers.StreamEvent, 1)
+	events <- providers.StreamEvent{Delta: "partial"}
+	close(events)
+
+	_, err := ForwardChatCompletions(rec, "groq/llama-3.3-70b", events)
+	if err == nil {
+		t.Fatal("expected error for truncated stream")
+	}
+}

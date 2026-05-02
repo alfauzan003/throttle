@@ -2,11 +2,14 @@ package stream
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/habibalfauzan1/throttle/internal/gateway/providers"
 )
+
+var ErrStreamIncomplete = errors.New("stream ended before done marker")
 
 type openAIChunk struct {
 	ID      string `json:"id"`
@@ -84,5 +87,5 @@ func ForwardChatCompletions(w http.ResponseWriter, model string, events <-chan p
 		}
 	}
 
-	return finalUsage, nil
+	return finalUsage, ErrStreamIncomplete
 }

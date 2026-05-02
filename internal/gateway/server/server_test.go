@@ -62,3 +62,29 @@ func TestEchoReturnsAuthenticatedIdentity(t *testing.T) {
 		t.Fatalf("unexpected response: %+v", body)
 	}
 }
+
+func TestAuthRoutesReturnServiceUnavailableWithoutOAuthHandler(t *testing.T) {
+	srv := &Server{
+		Resolver: stubLookup{},
+		Logger:   zerolog.Nop(),
+	}
+
+	for _, tc := range []struct {
+		method string
+		path   string
+		want   int
+	}{
+		{method: http.MethodGet, path: "/api/auth/github", want: http.StatusServiceUnavailable},
+		{method: http.MethodGet, path: "/api/auth/github/callback?code=x&state=y", want: http.StatusServiceUnavailable},
+		{method: http.MethodPost, path: "/api/auth/logout", want: http.StatusNoContent},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+
+		srv.Routes().ServeHTTP(rec, req)
+
+		if rec.Code != tc.want {
+			t.Fatalf("%s %s: want %d, got %d body=%s", tc.method, tc.path, tc.want, rec.Code, rec.Body.String())
+		}
+	}
+}

@@ -394,3 +394,99 @@ func (q *Queries) GetRecentUsageForUser(ctx context.Context, arg GetRecentUsageF
 	}
 	return items, rows.Err()
 }
+
+const getPublicMetricsSummary = `-- name: GetPublicMetricsSummary :one
+SELECT
+    COUNT(*) FILTER (WHERE status <> 'denied')::bigint AS allow_count,
+    COUNT(*) FILTER (WHERE status = 'denied')::bigint AS deny_count,
+    COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms), 0)::float8 AS p50_ms,
+    COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY latency_ms), 0)::float8 AS p99_ms
+FROM usage_log
+WHERE created_at > now() - $1::interval
+`
+
+type GetPublicMetricsSummaryRow struct {
+	AllowCount int64   `json:"allow_count"`
+	DenyCount  int64   `json:"deny_count"`
+	P50Ms      float64 `json:"p50_ms"`
+	P99Ms      float64 `json:"p99_ms"`
+}
+
+func (q *Queries) GetPublicMetricsSummary(ctx context.Context, interval string) (GetPublicMetricsSummaryRow, error) {
+	row := q.db.QueryRow(ctx, getPublicMetricsSummary, interval)
+	var item GetPublicMetricsSummaryRow
+	err := row.Scan(&item.AllowCount, &item.DenyCount, &item.P50Ms, &item.P99Ms)
+	return item, err
+}
+
+const getPublicRequestsTimeline = `-- name: GetPublicRequestsTimeline :many
+SELECT
+    date_trunc('minute', created_at)::timestamptz AS bucket,
+    COUNT(*)::bigint AS request_count
+FROM usage_log
+WHERE created_at > now() - $1::interval
+GROUP BY 1
+ORDER BY 1 ASC
+`
+
+type GetPublicRequestsTimelineRow struct {
+	Bucket       time.Time `json:"bucket"`
+	RequestCount int64     `json:"request_count"`
+}
+
+func (q *Queries) GetPublicRequestsTimeline(ctx context.Context, interval string) ([]GetPublicRequestsTimelineRow, error) {
+	rows, err := q.db.Query(ctx, getPublicRequestsTimeline, interval)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []GetPublicRequestsTimelineRow
+	for rows.Next() {
+		var item GetPublicRequestsTimelineRow
+		if err := rows.Scan(&item.Bucket, &item.RequestCount); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+const getPublicTopModels = `-- name: GetPublicTopModels :many
+SELECT
+    model,
+    COUNT(*)::bigint AS request_count
+FROM usage_log
+WHERE created_at > now() - $1::interval
+GROUP BY 1
+ORDER BY 2 DESC, 1 ASC
+LIMIT $2
+`
+
+type GetPublicTopModelsParams struct {
+	Interval string
+	Limit    int32
+}
+
+type GetPublicTopModelsRow struct {
+	Model        string `json:"model"`
+	RequestCount int64  `json:"request_count"`
+}
+
+func (q *Queries) GetPublicTopModels(ctx context.Context, arg GetPublicTopModelsParams) ([]GetPublicTopModelsRow, error) {
+	rows, err := q.db.Query(ctx, getPublicTopModels, arg.Interval, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var items []GetPublicTopModelsRow
+	for rows.Next() {
+		var item GetPublicTopModelsRow
+		if err := rows.Scan(&item.Model, &item.RequestCount); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}

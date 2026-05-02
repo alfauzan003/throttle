@@ -122,6 +122,10 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		finalUsage, err := gwstream.ForwardChatCompletions(w, req.Model, events)
 		actualCost := costForUsage(resolved.Pricing, finalUsage.InputTokens, finalUsage.OutputTokens)
 		s.reconcileAsync(decision.ReservationID, actualCost)
+		status := "ok"
+		if err != nil {
+			status = "upstream_error"
+		}
 		s.Usage.WriteAsync(postgres.InsertUsageLogParams{
 			ApiKeyID:     id.KeyID,
 			UserID:       id.UserID,
@@ -129,7 +133,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			InputTokens:  int32(finalUsage.InputTokens),
 			OutputTokens: int32(finalUsage.OutputTokens),
 			CostUsd:      actualCost,
-			Status:       "ok",
+			Status:       status,
 			LatencyMs:    int32(time.Since(start).Milliseconds()),
 		})
 		if err != nil {
@@ -203,7 +207,11 @@ func costForUsage(pricing providers.ModelPricing, inputTokens int, outputTokens 
 }
 
 func limiterKey(id *auth.Identity) string {
-	return fmt.Sprintf("api_key:%d", id.KeyID)
+	return limiterKeyForKeyID(id.KeyID)
+}
+
+func limiterKeyForKeyID(keyID int64) string {
+	return fmt.Sprintf("api_key:%d", keyID)
 }
 
 func maxInt(a, b int) int {

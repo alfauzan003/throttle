@@ -32,6 +32,11 @@ type keyListItem struct {
 
 func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 	id, _ := auth.IdentityFrom(r.Context())
+	queries := s.queryStore()
+	if queries == nil {
+		http.Error(w, "db unavailable", http.StatusServiceUnavailable)
+		return
+	}
 
 	var req createKeyRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
@@ -45,7 +50,7 @@ func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	row, err := s.DB.Queries.CreateAPIKey(r.Context(), postgres.CreateAPIKeyParams{
+	row, err := queries.CreateAPIKey(r.Context(), postgres.CreateAPIKeyParams{
 		UserID:     id.UserID,
 		Name:       req.Name,
 		KeyPrefix:  gen.Prefix,
@@ -69,7 +74,13 @@ func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListKeys(w http.ResponseWriter, r *http.Request) {
 	id, _ := auth.IdentityFrom(r.Context())
-	rows, err := s.DB.Queries.ListUserKeys(r.Context(), id.UserID)
+	queries := s.queryStore()
+	if queries == nil {
+		http.Error(w, "db unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	rows, err := queries.ListUserKeys(r.Context(), id.UserID)
 	if err != nil {
 		http.Error(w, "list", http.StatusInternalServerError)
 		return
@@ -92,6 +103,12 @@ func (s *Server) handleListKeys(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRevokeKey(w http.ResponseWriter, r *http.Request) {
 	id, _ := auth.IdentityFrom(r.Context())
+	queries := s.queryStore()
+	if queries == nil {
+		http.Error(w, "db unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
 	idStr := r.PathValue("id")
 	keyID, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
@@ -99,7 +116,7 @@ func (s *Server) handleRevokeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.DB.Queries.RevokeAPIKey(r.Context(), postgres.RevokeAPIKeyParams{
+	if err := queries.RevokeAPIKey(r.Context(), postgres.RevokeAPIKeyParams{
 		ID:     keyID,
 		UserID: id.UserID,
 	}); err != nil {

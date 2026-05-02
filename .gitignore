@@ -26,3 +26,8 @@ config/local.yaml
 /data/
 
 docs/
+
+# web
+web/node_modules/
+web/dist/
+web/.vite/

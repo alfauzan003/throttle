@@ -20,17 +20,60 @@ services:
       timeout: 3s
       retries: 5
 
+  db-init:
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: throttle
+    volumes:
+      - ../migrations:/migrations:ro
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        until pg_isready -h postgres -U throttle -d throttle; do sleep 1; done
+        psql -h postgres -U throttle -d throttle -f /migrations/0001_init.sql
+    restart: "no"
+
   limiter:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.limiter
     depends_on:
       - redis
+    restart: on-failure
     ports:
       - "8081:8081"
       - "8082:8082"
     volumes:
       - ../config:/config:ro
+
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.gateway
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+      limiter:
+        condition: service_started
+    environment:
+      SESSION_SECRET: throttle-dev-session-secret-change-me-123456789
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      LIMITER_URL: http://limiter:8081
+      RECONCILE_QUEUE_PATH: /tmp/gateway-reconcile.db
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_REDIRECT_URL: ${GITHUB_REDIRECT_URL:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      TOGETHER_API_KEY: ${TOGETHER_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    ports:
+      - "8080:8080"
 
 volumes:
   throttle_pgdata:

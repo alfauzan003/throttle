@@ -75,3 +75,31 @@ JOIN api_keys k ON k.id = u.api_key_id
 WHERE u.user_id = $1
 ORDER BY u.created_at DESC
 LIMIT $2 OFFSET $3;
+
+-- name: GetPublicMetricsSummary :one
+SELECT
+    COUNT(*) FILTER (WHERE status <> 'denied')::bigint AS allow_count,
+    COUNT(*) FILTER (WHERE status = 'denied')::bigint AS deny_count,
+    COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms), 0)::float8 AS p50_ms,
+    COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY latency_ms), 0)::float8 AS p99_ms
+FROM usage_log
+WHERE created_at > now() - $1::interval;
+
+-- name: GetPublicRequestsTimeline :many
+SELECT
+    date_trunc('minute', created_at)::timestamptz AS bucket,
+    COUNT(*)::bigint AS request_count
+FROM usage_log
+WHERE created_at > now() - $1::interval
+GROUP BY 1
+ORDER BY 1 ASC;
+
+-- name: GetPublicTopModels :many
+SELECT
+    model,
+    COUNT(*)::bigint AS request_count
+FROM usage_log
+WHERE created_at > now() - $1::interval
+GROUP BY 1
+ORDER BY 2 DESC, 1 ASC
+LIMIT $2;

@@ -1,10 +1,13 @@
-.PHONY: dev test test-race test-integration build lint fmt clean
+.PHONY: dev dev-down test test-race test-integration build build-limiter build-gateway web-build lint fmt clean
 
 GO ?= go
 DB_URL ?= postgres://throttle:throttle@localhost:5432/throttle?sslmode=disable
 
 dev:
-	docker compose -f deploy/docker-compose.dev.yml up
+	docker compose -f deploy/docker-compose.dev.yml up --build redis postgres db-init limiter gateway
+
+dev-down:
+	docker compose -f deploy/docker-compose.dev.yml down
 
 test:
 	$(GO) test ./...
@@ -24,8 +27,16 @@ migrate-down:
 migrate-force:
 	migrate -path migrations -database "$(DB_URL)" force $(VERSION)
 
-build:
+build: build-limiter build-gateway
+
+build-limiter:
 	$(GO) build -o bin/limiter ./cmd/limiter
+
+build-gateway:
+	$(GO) build -o bin/gateway ./cmd/gateway
+
+web-build:
+	cd web && npm.cmd run build
 
 lint:
 	golangci-lint run

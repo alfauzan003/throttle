@@ -1,0 +1,107 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    networks: [throttle]
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: throttle
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: throttle
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [throttle]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U throttle"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  db-init:
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ../migrations:/migrations:ro
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        until pg_isready -h postgres -U throttle -d throttle; do sleep 1; done
+        psql -h postgres -U throttle -d throttle -f /migrations/0001_init.sql
+    networks: [throttle]
+    restart: "no"
+
+  limiter:
+    image: throttle/limiter:latest
+    restart: unless-stopped
+    depends_on:
+      - redis
+    volumes:
+      - ../config:/config:ro
+    command:
+      - "-rules=/config/rules.yaml"
+      - "-redis=redis:6379"
+      - "-addr=:8081"
+      - "-metrics-addr=:8082"
+    networks: [throttle]
+
+  gateway:
+    image: throttle/gateway:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+      limiter:
+        condition: service_started
+    environment:
+      SESSION_SECRET: ${SESSION_SECRET}
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET}
+      GITHUB_REDIRECT_URL: ${GITHUB_REDIRECT_URL}
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      TOGETHER_API_KEY: ${TOGETHER_API_KEY}
+      LIMITER_URL: http://limiter:8081
+      RECONCILE_QUEUE_PATH: ${RECONCILE_QUEUE_PATH}
+    command:
+      - "-addr=:8080"
+      - "-db=postgres://throttle:${POSTGRES_PASSWORD}@postgres:5432/throttle?sslmode=disable"
+    networks: [throttle]
+
+  dashboard:
+    image: throttle/dashboard:latest
+    restart: unless-stopped
+    depends_on:
+      - gateway
+      - limiter
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST}
+    volumes:
+      - ../deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      - "80:80"
+    networks: [throttle]
+
+networks:
+  throttle:
+    driver: bridge
+
+volumes:
+  redis_data:
+  postgres_data:
+  caddy_data:
+  caddy_config:

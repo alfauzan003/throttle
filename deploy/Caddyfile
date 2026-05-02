@@ -1,0 +1,23 @@
+{$PUBLIC_HOST} {
+	root * /srv/dashboard
+	encode gzip
+
+	@backend path /api/* /v1/* /healthz
+	handle @backend {
+		reverse_proxy gateway:8080
+	}
+
+	handle /limiter-metrics {
+		reverse_proxy limiter:8082
+	}
+
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

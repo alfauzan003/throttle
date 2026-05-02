@@ -8,8 +8,8 @@ interface MetricTileProps {
 
 export function MetricTile({ title, value, hint }: MetricTileProps) {
   return (
-    <div className="rounded-2xl border border-stone-800/80 bg-black/20 p-5 shadow-[0_16px_40px_rgba(0,0,0,0.25)]">
-      <div className="text-xs uppercase tracking-[0.25em] text-stone-500">{title}</div>
+    <div className="rounded-xl border border-white/[0.07] bg-white/[0.03] p-5 border-l-4 border-l-amber-400/30">
+      <div className="text-[11px] uppercase tracking-widest text-stone-500">{title}</div>
       <div className="mt-3 font-mono text-3xl text-stone-100">{value}</div>
       {hint ? <div className="mt-2 text-sm text-stone-400">{hint}</div> : null}
     </div>
